@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../db";
 import { requireClient } from "../middleware/auth";
 import { deriveMeasCalc, measurementInput } from "../lib/measurements";
+import { analyzeHealth } from "../lib/healthAi";
 
 const router = Router();
 router.use(requireClient);
@@ -86,6 +87,94 @@ router.patch("/measurements", async (req, res) => {
     create: { clientId: req.clientId!, dateIso, ...fields },
   });
   res.json(withCalc(updated));
+});
+
+// AI health analysis shown under the charts on "Progressie · Gezondheid":
+// combines the client's recent measurements with their completed trainings.
+router.get("/health-advice", async (req, res) => {
+  const clientId = req.clientId!;
+  const [client, measurements, sessions] = await Promise.all([
+    prisma.client.findUnique({ where: { id: clientId }, select: { geboortejaar: true, focus: true, freq: true } }),
+    prisma.measurement.findMany({ where: { clientId }, orderBy: { dateIso: "desc" }, take: 20 }),
+    prisma.session.findMany({
+      where: { clientId, afgerondOp: { not: null } },
+      orderBy: { afgerondOp: "desc" },
+      take: 30,
+      include: { day: { select: { titel: true } }, setLogs: { where: { afgevinkt: true } } },
+    }),
+  ]);
+
+  if (!measurements.length && !sessions.length) {
+    res.json({ advice: null, reason: "Nog geen metingen of trainingen om te analyseren." });
+    return;
+  }
+
+  let lastHeight: number | null = null;
+  const meas = measurements.reverse().map((m) => {
+    if (m.height) lastHeight = m.height;
+    const calc = deriveMeasCalc({ ...m, height: m.height || lastHeight });
+    const row: Record<string, unknown> = { datum: m.dateIso };
+    for (const k of ["weight", "fat", "muscle", "water", "visceral", "waist", "hip", "stress", "sleep", "energy"] as const) {
+      if (m[k] != null) row[k] = m[k];
+    }
+    if (calc.bmi) row.bmi = calc.bmi;
+    if (calc.whr) row.whr = calc.whr;
+    if (calc.whtr) row.whtr = calc.whtr;
+    return row;
+  });
+
+  const isoOf = (d: Date) => d.toISOString().slice(0, 10);
+  const chronological = [...sessions].reverse();
+  const trainings = chronological.map((s) => {
+    const volume = s.setLogs.reduce((a, l) => a + (l.unit === "kg" && l.gewichtKg ? l.gewichtKg * (l.reps || 0) : 0), 0);
+    return {
+      datum: isoOf(s.afgerondOp!),
+      training: s.day.titel,
+      sets: s.setLogs.length,
+      volumeKg: Math.round(volume),
+      ...(s.rpe != null ? { rpe: s.rpe } : {}),
+      ...(s.pijn ? { pijn: true } : {}),
+      ...(s.opmerking ? { opmerking: s.opmerking.slice(0, 200) } : {}),
+    };
+  });
+
+  // Strength trend per exercise: heaviest set in the first vs last session it appeared in.
+  const perExercise = new Map<string, { eerste: number; laatste: number; keer: number }>();
+  for (const s of chronological) {
+    const best = new Map<string, number>();
+    for (const l of s.setLogs) {
+      if (l.unit !== "kg" || !l.gewichtKg) continue;
+      best.set(l.oefeningNaam, Math.max(best.get(l.oefeningNaam) ?? 0, l.gewichtKg));
+    }
+    for (const [naam, kg] of best) {
+      const e = perExercise.get(naam);
+      if (!e) perExercise.set(naam, { eerste: kg, laatste: kg, keer: 1 });
+      else perExercise.set(naam, { ...e, laatste: kg, keer: e.keer + 1 });
+    }
+  }
+  const kracht = [...perExercise.entries()]
+    .sort((a, b) => b[1].keer - a[1].keer)
+    .slice(0, 8)
+    .map(([oefening, v]) => ({ oefening, ...v }));
+
+  const result = await analyzeHealth({
+    vandaag: isoOf(new Date()),
+    klant: {
+      ...(client?.geboortejaar ? { geboortejaar: client.geboortejaar } : {}),
+      ...(client?.focus ? { focus: client.focus } : {}),
+      ...(client?.freq ? { geplandeFrequentie: client.freq } : {}),
+    },
+    eenheden: { weight: "kg", fat: "%", muscle: "kg", water: "%", waist: "cm", hip: "cm", stress: "1-10 (10 = veel stress)", sleep: "1-10 (10 = goed uitgerust)", energy: "1-10" },
+    metingen: meas,
+    trainingen: trainings,
+    krachtprogressie: kracht,
+  });
+
+  if ("error" in result) {
+    res.status(502).json({ error: result.error });
+    return;
+  }
+  res.json({ advice: result, basis: { metingen: meas.length, trainingen: trainings.length } });
 });
 
 export default router;
