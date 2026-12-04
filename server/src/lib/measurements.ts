@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 // Derived body-composition metrics, computed from a measurement row and never
 // stored — BMI/WHR/WHtR always follow from weight/height/waist/hip directly.
 
@@ -42,3 +44,20 @@ export function measZone(metric: "bmi" | "whr" | "whtr", v: number): Zone {
   if (v < 0.6) return { color: "orange", label: "0,50 – 0,59" };
   return { color: "red", label: "boven 0,59" };
 }
+
+// Shared validation for a (partial) measurement registration, used by both the
+// client's own metingen screen and the trainer entering data on their behalf.
+export const measurementInput = z.object({
+  dateIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weight: z.number().positive().max(400).optional().nullable(),
+  height: z.number().positive().max(260).optional().nullable(),
+  fat: z.number().min(0).max(100).optional().nullable(),
+  muscle: z.number().min(0).max(200).optional().nullable(),
+  water: z.number().min(0).max(100).optional().nullable(),
+  visceral: z.number().int().min(0).max(60).optional().nullable(),
+  waist: z.number().positive().max(300).optional().nullable(),
+  hip: z.number().positive().max(300).optional().nullable(),
+  stress: z.number().int().min(1).max(10).optional().nullable(),
+  sleep: z.number().int().min(1).max(10).optional().nullable(),
+  energy: z.number().int().min(1).max(10).optional().nullable(),
+});
