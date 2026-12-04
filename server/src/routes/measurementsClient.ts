@@ -1,8 +1,7 @@
 import { Router } from "express";
-import { z } from "zod";
 import { prisma } from "../db";
 import { requireClient } from "../middleware/auth";
-import { deriveMeasCalc } from "../lib/measurements";
+import { deriveMeasCalc, measurementInput } from "../lib/measurements";
 
 const router = Router();
 router.use(requireClient);
@@ -70,21 +69,6 @@ router.get("/measurements/history", async (req, res) => {
     return { ...r, ...deriveMeasCalc({ ...r, height: r.height || lastHeight }) };
   });
   res.json({ rows: withDerived });
-});
-
-const measurementInput = z.object({
-  dateIso: z.string().regex(ISO_DATE),
-  weight: z.number().positive().max(400).optional().nullable(),
-  height: z.number().positive().max(260).optional().nullable(),
-  fat: z.number().min(0).max(100).optional().nullable(),
-  muscle: z.number().min(0).max(200).optional().nullable(),
-  water: z.number().min(0).max(100).optional().nullable(),
-  visceral: z.number().int().min(0).max(60).optional().nullable(),
-  waist: z.number().positive().max(300).optional().nullable(),
-  hip: z.number().positive().max(300).optional().nullable(),
-  stress: z.number().int().min(1).max(10).optional().nullable(),
-  sleep: z.number().int().min(1).max(10).optional().nullable(),
-  energy: z.number().int().min(1).max(10).optional().nullable(),
 });
 
 // Partial upsert: only the fields present in the body are written, so saving

@@ -80,6 +80,8 @@ export const api = {
 
   // trainer: measurements
   clientMeasurements: (clientId) => request(`/trainer/clients/${clientId}/measurements`),
+  clientMeasurementDay: (clientId, date) => request(`/trainer/clients/${clientId}/measurements/day?date=${date}`),
+  saveClientMeasurement: (clientId, data) => request(`/trainer/clients/${clientId}/measurements`, { method: "PUT", body: data }),
 
   // trainer: program day copy
   copyDayToClient: (dayId, targetClientId) => request(`/trainer/days/${dayId}/copy-to-client`, { method: "POST", body: { targetClientId } }),

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api.js";
 import { segLight } from "../../lib/styles.js";
+import MeasurementForm from "./MeasurementForm.jsx";
 
 const CHART_TABS = [
   { key: "weight", label: "Gewicht" },
@@ -16,6 +17,9 @@ export default function Measurements({ clientId }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
   const [chartKey, setChartKey] = useState("weight");
+  // null = closed, otherwise { date } (date undefined = today)
+  const [form, setForm] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     setLoading(true);
@@ -23,13 +27,35 @@ export default function Measurements({ clientId }) {
       setData(res);
       setLoading(false);
     });
-  }, [clientId]);
+  }, [clientId, reloadKey]);
 
-  if (loading) return <div style={{ marginTop: 24, color: "#8b8f94" }}>Laden…</div>;
+  const formModal = form && (
+    <MeasurementForm
+      clientId={clientId}
+      initialDate={form.date}
+      onClose={() => setForm(null)}
+      onSaved={() => {
+        setForm(null);
+        setReloadKey((k) => k + 1);
+      }}
+    />
+  );
+  const addButton = (
+    <button
+      onClick={() => setForm({})}
+      style={{ padding: "10px 18px", border: 0, borderRadius: 999, background: "#000", color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}
+    >
+      + Meting invoeren
+    </button>
+  );
+
+  if (loading && !data) return <div style={{ marginTop: 24, color: "#8b8f94" }}>Laden…</div>;
   if (!data || !data.latestDate) {
     return (
-      <div style={{ background: "#fff", border: "1px solid #e8ebee", borderRadius: 16, padding: "22px 24px", marginTop: 24, boxShadow: "0 1px 2px rgba(10,14,20,.05)", color: "#8b8f94", fontSize: 13.5 }}>
-        Deze klant registreerde nog geen metingen.
+      <div style={{ background: "#fff", border: "1px solid #e8ebee", borderRadius: 16, padding: "22px 24px", marginTop: 24, boxShadow: "0 1px 2px rgba(10,14,20,.05)", color: "#8b8f94", fontSize: 13.5, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+        <span>Deze klant registreerde nog geen metingen.</span>
+        {addButton}
+        {formModal}
       </div>
     );
   }
@@ -43,9 +69,14 @@ export default function Measurements({ clientId }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, marginTop: 26 }}>
       <div style={{ background: "#fff", border: "1px solid #e8ebee", borderRadius: 16, padding: "22px 24px", boxShadow: "0 1px 2px rgba(10,14,20,.05)" }}>
-        <div style={{ fontFamily: "'Exo',sans-serif", fontStyle: "italic", fontWeight: 900, fontSize: 19, color: "#000" }}>Laatste meting</div>
-        <div style={{ fontSize: 12.5, color: "#8b8f94", marginTop: 2 }}>
-          {data.latestDate} · {data.seriesCount} metingen in de laatste 30 dagen
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
+          <div>
+            <div style={{ fontFamily: "'Exo',sans-serif", fontStyle: "italic", fontWeight: 900, fontSize: 19, color: "#000" }}>Laatste meting</div>
+            <div style={{ fontSize: 12.5, color: "#8b8f94", marginTop: 2 }}>
+              {data.latestDate} · {data.seriesCount} metingen in de laatste 30 dagen
+            </div>
+          </div>
+          {addButton}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginTop: 18 }}>
           {data.kpis.map((k) => (
@@ -112,7 +143,7 @@ export default function Measurements({ clientId }) {
 
       <div style={{ background: "#fff", border: "1px solid #e8ebee", borderRadius: 16, padding: "22px 24px", boxShadow: "0 1px 2px rgba(10,14,20,.05)" }}>
         <div style={{ fontFamily: "'Exo',sans-serif", fontStyle: "italic", fontWeight: 900, fontSize: 19, color: "#000" }}>Alle metingen</div>
-        <div style={{ fontSize: 12.5, color: "#8b8f94", marginTop: 2 }}>Stress / slaap / energie op 10 · laatste 14 registraties</div>
+        <div style={{ fontSize: 12.5, color: "#8b8f94", marginTop: 2 }}>Stress / slaap / energie op 10 · laatste 14 registraties · klik op een rij om aan te passen</div>
         <div style={{ overflowX: "auto" }}>
           <div style={{ minWidth: 880 }}>
             <div
@@ -145,7 +176,10 @@ export default function Measurements({ clientId }) {
             {data.rows.map((r) => (
               <div
                 key={r.dateIso}
+                onClick={() => setForm({ date: r.dateIso })}
+                title="Meting aanpassen"
                 style={{
+                  cursor: "pointer",
                   display: "grid",
                   gridTemplateColumns: "1.5fr .7fr .6fr .7fr .8fr .7fr .7fr .6fr .7fr .8fr 1fr",
                   columnGap: 14,
@@ -175,6 +209,7 @@ export default function Measurements({ clientId }) {
           </div>
         </div>
       </div>
+      {formModal}
     </div>
   );
 }
