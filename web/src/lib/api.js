@@ -76,6 +76,7 @@ export const api = {
   measurementDay: (date) => request(`/client/measurements/day?date=${date}`),
   measurementHistory: () => request("/client/measurements/history"),
   latestMeasurement: () => request("/client/measurements/latest"),
+  healthAdvice: () => request("/client/health-advice"),
   saveMeasurement: (data) => request("/client/measurements", { method: "PATCH", body: data }),
 
   // trainer: measurements

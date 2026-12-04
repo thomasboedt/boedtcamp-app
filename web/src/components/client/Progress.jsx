@@ -150,7 +150,99 @@ function Health() {
           ]}
         />
       )}
+      <HealthAdvice fingerprint={history.length ? `${history.length}:${history[history.length - 1].dateIso}:${history[history.length - 1].updatedAt || ""}` : "0"} />
     </>
+  );
+}
+
+// AI health analysis based on the client's measurements and completed
+// trainings. Cached for the browser session (per data snapshot) so flipping
+// between tabs doesn't trigger a new analysis every time.
+function HealthAdvice({ fingerprint }) {
+  const cacheKey = `bc-health-advice:${fingerprint}`;
+  const [state, setState] = useState(() => {
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) return { status: "done", ...JSON.parse(cached) };
+    } catch {}
+    return { status: "loading" };
+  });
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    if (nonce === 0) {
+      try {
+        const cached = sessionStorage.getItem(cacheKey);
+        if (cached) {
+          setState({ status: "done", ...JSON.parse(cached) });
+          return;
+        }
+      } catch {}
+    }
+    let active = true;
+    setState({ status: "loading" });
+    api
+      .healthAdvice()
+      .then((res) => {
+        if (!active) return;
+        const value = { advice: res.advice, reason: res.reason || "" };
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify(value));
+        } catch {}
+        setState({ status: "done", ...value });
+      })
+      .catch((err) => active && setState({ status: "error", error: err?.message || "De analyse lukte niet." }));
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey, nonce]);
+
+  const { advice } = state;
+
+  return (
+    <div style={{ marginTop: 14, background: "#fff", border: "1.5px solid #e8ebee", borderRadius: 16, padding: "14px 16px 16px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span aria-hidden style={{ flex: "none", width: 28, height: 28, borderRadius: 9, background: "linear-gradient(135deg,#2c9dfd,#1f5dc4)", color: "#fff", display: "grid", placeItems: "center", fontSize: 14 }}>
+          ✦
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 10, letterSpacing: ".12em", textTransform: "uppercase", color: "#8b8f94" }}>AI-analyse</div>
+          <div style={{ fontFamily: "'Exo',sans-serif", fontStyle: "italic", fontWeight: 900, fontSize: 15, color: "#000" }}>Jouw gezondheidsadvies</div>
+        </div>
+        {state.status !== "loading" && (
+          <button
+            onClick={() => setNonce((n) => n + 1)}
+            aria-label="Analyse vernieuwen"
+            style={{ flex: "none", height: 30, padding: "0 10px", border: "1.5px solid #e8ebee", background: "#fff", borderRadius: 999, fontSize: 12, fontWeight: 600, color: "#454e58", cursor: "pointer" }}
+          >
+            ↻ Vernieuw
+          </button>
+        )}
+      </div>
+
+      <div style={{ marginTop: 12, fontSize: 13.5, lineHeight: 1.5, color: "#2b3138" }}>
+        {state.status === "loading" && <span style={{ color: "#8b8f94" }}>Je metingen en trainingen worden geanalyseerd…</span>}
+        {state.status === "error" && <span style={{ color: "#b4442c" }}>{state.error}</span>}
+        {state.status === "done" && !advice && <span style={{ color: "#8b8f94" }}>{state.reason || "Nog niet genoeg gegevens voor een analyse."}</span>}
+        {state.status === "done" && advice && (
+          <>
+            {advice.samenvatting && <p style={{ margin: 0 }}>{advice.samenvatting}</p>}
+            {advice.tips?.length > 0 && (
+              <ul style={{ margin: "10px 0 0", padding: 0, listStyle: "none", display: "grid", gap: 6 }}>
+                {advice.tips.map((t, i) => (
+                  <li key={i} style={{ display: "flex", gap: 8 }}>
+                    <span style={{ flex: "none", color: "#1f5dc4", fontWeight: 900 }}>›</span>
+                    <span>{t}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+      <div style={{ marginTop: 12, fontSize: 10.5, color: "#8b8f94" }}>Gebaseerd op je geregistreerde metingen en trainingen. Dit is geen medisch advies.</div>
+    </div>
   );
 }
 
