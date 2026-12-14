@@ -147,36 +147,23 @@ router.post("/items/:itemId/move", async (req, res) => {
   res.json({ ok: true });
 });
 
-const copyInput = z.object({ targetClientId: z.string().min(1) });
+type DayWithItems = NonNullable<Awaited<ReturnType<typeof findDayWithItems>>>;
 
-router.post("/days/:dayId/copy-to-client", async (req, res) => {
-  const parsed = copyInput.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Kies een klant om naar te kopiëren." });
-    return;
-  }
-  const source = await prisma.programDay.findUnique({
-    where: { id: req.params.dayId },
+function findDayWithItems(dayId: string) {
+  return prisma.programDay.findUnique({
+    where: { id: dayId },
     include: { items: { orderBy: { volgorde: "asc" } } },
   });
-  if (!source) {
-    res.status(404).json({ error: "Trainingsdag niet gevonden." });
-    return;
-  }
-  const targetClient = await prisma.client.findUnique({ where: { id: parsed.data.targetClientId } });
-  const sourceClient = await prisma.client.findUnique({ where: { id: source.clientId } });
-  if (!targetClient) {
-    res.status(404).json({ error: "Klant niet gevonden." });
-    return;
-  }
+}
 
-  const max = await prisma.programDay.aggregate({ where: { clientId: targetClient.id }, _max: { volgorde: true } });
+// Creates a full copy of a training day (settings + all exercises) as the last
+// day in the given client's schedule.
+async function cloneDay(source: DayWithItems, clientId: string, titel: string) {
+  const max = await prisma.programDay.aggregate({ where: { clientId }, _max: { volgorde: true } });
   const volgorde = (max._max.volgorde || 0) + 1;
-  const titel = sourceClient ? `${source.titel} · van ${sourceClient.naam.split(" ")[0]}` : source.titel;
-
-  const day = await prisma.programDay.create({
+  return prisma.programDay.create({
     data: {
-      clientId: targetClient.id,
+      clientId,
       volgorde,
       titel,
       rotate: source.rotate,
@@ -203,6 +190,40 @@ router.post("/days/:dayId/copy-to-client", async (req, res) => {
     },
     include: { items: { orderBy: { volgorde: "asc" } } },
   });
+}
+
+router.post("/days/:dayId/duplicate", async (req, res) => {
+  const source = await findDayWithItems(req.params.dayId);
+  if (!source) {
+    res.status(404).json({ error: "Trainingsdag niet gevonden." });
+    return;
+  }
+  const day = await cloneDay(source, source.clientId, `${source.titel} (kopie)`);
+  res.status(201).json(day);
+});
+
+const copyInput = z.object({ targetClientId: z.string().min(1) });
+
+router.post("/days/:dayId/copy-to-client", async (req, res) => {
+  const parsed = copyInput.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Kies een klant om naar te kopiëren." });
+    return;
+  }
+  const source = await findDayWithItems(req.params.dayId);
+  if (!source) {
+    res.status(404).json({ error: "Trainingsdag niet gevonden." });
+    return;
+  }
+  const targetClient = await prisma.client.findUnique({ where: { id: parsed.data.targetClientId } });
+  const sourceClient = await prisma.client.findUnique({ where: { id: source.clientId } });
+  if (!targetClient) {
+    res.status(404).json({ error: "Klant niet gevonden." });
+    return;
+  }
+
+  const titel = sourceClient ? `${source.titel} · van ${sourceClient.naam.split(" ")[0]}` : source.titel;
+  const day = await cloneDay(source, targetClient.id, titel);
   res.status(201).json(day);
 });
 

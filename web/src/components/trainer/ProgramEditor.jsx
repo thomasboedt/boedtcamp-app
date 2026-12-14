@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api.js";
-import { segLight } from "../../lib/styles.js";
 import Button from "../../ds/Button.jsx";
 import { BLOCK_OPTIONS, GOALS, goalBlock, rowMinutes } from "../../lib/schedule.js";
 
@@ -11,6 +10,7 @@ export default function ProgramEditor({ client, clients }) {
   const [dayId, setDayId] = useState(null);
   const [savedMsg, setSavedMsg] = useState("");
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
 
   async function reload(keepDayId) {
     const list = await api.getDays(client.id);
@@ -29,18 +29,43 @@ export default function ProgramEditor({ client, clients }) {
     setTimeout(() => setSavedMsg(""), 2000);
   }
 
-  async function addDay() {
-    const day = await api.addDay(client.id);
-    await reload(day.id);
-    flash("Trainingsdag toegevoegd");
+  function addDay() {
+    return withBusy(async () => {
+      const day = await api.addDay(client.id);
+      await reload(day.id);
+      flash("Trainingsdag toegevoegd");
+    });
   }
 
-  async function removeDay() {
-    if (days.length <= 1) return;
-    if (!confirm("Deze trainingsdag verwijderen?")) return;
-    await api.deleteDay(dayId);
-    await reload();
-    flash("Trainingsdag verwijderd");
+  async function withBusy(fn) {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      alert(e.message || "Er ging iets mis.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function duplicateDay() {
+    if (!dayId) return;
+    return withBusy(async () => {
+      const copy = await api.duplicateDay(dayId);
+      await reload(copy.id);
+      flash("Trainingsdag gedupliceerd");
+    });
+  }
+
+  function removeDay() {
+    const current = days.find((d) => d.id === dayId);
+    if (!current) return;
+    if (!confirm(`“${current.titel}” verwijderen? De oefeningen en de gelogde sessies van deze dag worden ook verwijderd.`)) return;
+    return withBusy(async () => {
+      await api.deleteDay(dayId);
+      await reload();
+      flash("Trainingsdag verwijderd");
+    });
   }
 
   async function patchDay(patch) {
@@ -55,20 +80,40 @@ export default function ProgramEditor({ client, clients }) {
 
   return (
     <>
-      <div style={{ display: "flex", gap: 8, marginTop: 24, flexWrap: "wrap", alignItems: "center" }}>
-        {days.map((d) => (
-          <button key={d.id} onClick={() => setDayId(d.id)} style={{ ...segLight(d.id === dayId), padding: "11px 18px", whiteSpace: "nowrap", border: "1.5px solid " + (d.id === dayId ? "#000" : "#e8ebee") }}>
-            {d.titel}
-          </button>
-        ))}
-        <button onClick={addDay} style={{ padding: "11px 18px", border: "1.5px dashed #c2c8cf", background: "transparent", borderRadius: 12, fontSize: 13, color: "#8b8f94", cursor: "pointer" }}>
+      <div style={{ display: "flex", gap: 10, marginTop: 24, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <div style={{ flex: 1, minWidth: 240, maxWidth: 420 }}>
+          <div style={{ fontSize: 11, letterSpacing: ".12em", textTransform: "uppercase", color: "#8b8f94", marginBottom: 6 }}>Trainingsdag</div>
+          <div style={{ position: "relative" }}>
+            <select
+              value={dayId || ""}
+              onChange={(e) => setDayId(e.target.value)}
+              disabled={!days.length}
+              style={{ width: "100%", height: 46, padding: "0 40px 0 14px", border: "1.5px solid #000", borderRadius: 12, fontSize: 15, fontWeight: 600, color: "#000", background: "#fff", outline: "none", appearance: "none", WebkitAppearance: "none", cursor: "pointer" }}
+            >
+              {!days.length && <option value="">Nog geen trainingsdagen</option>}
+              {days.map((d, i) => (
+                <option key={d.id} value={d.id}>
+                  {i + 1}. {d.titel} · {d.items?.length || 0} oefeningen
+                </option>
+              ))}
+            </select>
+            <span style={{ position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", fontSize: 12, color: "#454e58" }}>▼</span>
+          </div>
+        </div>
+        <button onClick={addDay} disabled={busy} style={toolbarBtn(false, true)}>
           + Trainingsdag
+        </button>
+        <button onClick={duplicateDay} disabled={!day || busy} style={toolbarBtn(!day || busy)}>
+          ⧉ Dupliceren
+        </button>
+        <button onClick={removeDay} disabled={!day || busy} style={{ ...toolbarBtn(!day || busy), color: "#c0392b" }}>
+          ✕ Verwijderen
         </button>
       </div>
 
       {day && (
         <>
-          <DaySettings day={day} onPatch={patchDay} onRemove={removeDay} canRemove={days.length > 1} />
+          <DaySettings day={day} onPatch={patchDay} />
           {day.rowing && <RowingPanel day={day} onPatch={patchDay} />}
           <ExerciseTable day={day} savedMsg={savedMsg} flash={flash} onDayChanged={() => reload(dayId)} />
           <CopyToClientPanel day={day} clients={clients} currentClientId={client.id} flash={flash} />
@@ -78,7 +123,23 @@ export default function ProgramEditor({ client, clients }) {
   );
 }
 
-function DaySettings({ day, onPatch, onRemove, canRemove }) {
+function toolbarBtn(disabled, dashed) {
+  return {
+    height: 46,
+    padding: "0 18px",
+    border: dashed ? "1.5px dashed #c2c8cf" : "1.5px solid #e8ebee",
+    background: dashed ? "transparent" : "#fff",
+    borderRadius: 12,
+    fontSize: 13,
+    fontWeight: 600,
+    color: dashed ? "#8b8f94" : "#454e58",
+    cursor: disabled ? "default" : "pointer",
+    opacity: disabled ? 0.4 : 1,
+    whiteSpace: "nowrap",
+  };
+}
+
+function DaySettings({ day, onPatch }) {
   const [title, setTitle] = useState(day.titel);
   useEffect(() => setTitle(day.titel), [day.id, day.titel]);
 
@@ -95,13 +156,6 @@ function DaySettings({ day, onPatch, onRemove, canRemove }) {
       </div>
       <ToggleButton active={day.rotate} onClick={() => onPatch({ rotate: !day.rotate })} label="Rouleer core & mobiliteit uit de pool" />
       <ToggleButton active={day.rowing} onClick={() => onPatch({ rowing: !day.rowing })} label="Roeisessie met opbouw" />
-      <button
-        onClick={onRemove}
-        disabled={!canRemove}
-        style={{ padding: "11px 18px", border: "1.5px solid #e8ebee", background: "#fff", borderRadius: 12, fontSize: 13, color: "#8b8f94", cursor: canRemove ? "pointer" : "default", opacity: canRemove ? 1 : 0.4 }}
-      >
-        ✕ Dag verwijderen
-      </button>
     </div>
   );
 }

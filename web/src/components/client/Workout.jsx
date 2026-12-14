@@ -114,6 +114,40 @@ export default function Workout({ session, setSession, onHome, onFinish }) {
     });
   }
 
+  const [addOpen, setAddOpen] = useState(false);
+
+  function addCustomExercise({ naam, unit }) {
+    const isTime = unit === "sec";
+    const key = `custom:${naam}`;
+    const ex = {
+      key,
+      programItemId: null,
+      naam,
+      block: "main",
+      type: isTime ? "time" : "reps",
+      unit,
+      target: isTime ? 30 : 10,
+      doelgewicht: 0,
+      restSec: 60,
+      videoUrl: null,
+      notitie: null,
+      pool: false,
+      custom: true,
+      plannedSets: 0,
+      sets: [{ setNr: 1, reps: isTime ? 30 : 10, value: isTime ? 30 : 0, afgevinkt: false, prevLabel: "eigen oefening" }],
+    };
+    setSession((s) => ({ ...s, exercises: [...s.exercises, ex] }));
+    persistSet(ex, ex.sets[0], {});
+    setOpenKey(key);
+    setAddOpen(false);
+  }
+
+  function removeCustomExercise(ex) {
+    if (!confirm(`“${ex.naam}” uit deze training verwijderen?`)) return;
+    ex.sets.forEach((s) => api.deleteSet(session.id, ex.naam, s.setNr).catch(() => {}));
+    setSession((s) => ({ ...s, exercises: s.exercises.filter((e) => e.key !== ex.key) }));
+  }
+
   const blocks = useMemo(() => {
     return BLOCK_ORDER.map((b) => ({
       id: b,
@@ -182,11 +216,27 @@ export default function Workout({ session, setSession, onHome, onFinish }) {
                   onRemoveSet={removeSet}
                   onAddSet={addSet}
                   onRestoreSets={restoreSets}
+                  onRemoveExercise={removeCustomExercise}
                 />
               ))}
             </div>
           </div>
         ))}
+
+        {addOpen ? (
+          <AddExerciseForm
+            existingNames={exercises.map((e) => e.naam.toLowerCase())}
+            onAdd={addCustomExercise}
+            onCancel={() => setAddOpen(false)}
+          />
+        ) : (
+          <button
+            onClick={() => setAddOpen(true)}
+            style={{ marginTop: 2, marginBottom: 12, width: "100%", height: 48, border: "1.5px dashed #c2c8cf", background: "#fff", color: "#1f5dc4", borderRadius: 999, fontSize: 14, fontWeight: 600, cursor: "pointer" }}
+          >
+            + Eigen oefening toevoegen
+          </button>
+        )}
 
         <button
           onClick={() => onFinish({ doneSets: doneCount, doneVolume: fmt(volume) })}
@@ -243,7 +293,63 @@ export default function Workout({ session, setSession, onHome, onFinish }) {
   );
 }
 
-function ExerciseCard({ ex, isOpen, onToggleOpen, removed, onValueChange, onRepsChange, onToggleDone, onRemoveSet, onAddSet, onRestoreSets }) {
+function AddExerciseForm({ existingNames, onAdd, onCancel }) {
+  const [naam, setNaam] = useState("");
+  const [unit, setUnit] = useState("kg");
+  const trimmed = naam.trim();
+  const duplicate = trimmed && existingNames.includes(trimmed.toLowerCase());
+
+  function submit(e) {
+    e.preventDefault();
+    if (!trimmed || duplicate) return;
+    onAdd({ naam: trimmed, unit });
+  }
+
+  const opts = [
+    { id: "kg", label: "Herhalingen + kg" },
+    { id: "sec", label: "Op tijd (sec)" },
+  ];
+
+  return (
+    <form onSubmit={submit} style={{ background: "#fff", border: "1.5px solid #e8ebee", borderRadius: 14, padding: 14, marginBottom: 12 }}>
+      <div style={{ fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: "#8b8f94", marginBottom: 8 }}>Eigen oefening</div>
+      <input
+        autoFocus
+        value={naam}
+        onChange={(e) => setNaam(e.target.value)}
+        placeholder="Naam van de oefening"
+        style={{ width: "100%", height: 44, padding: "0 12px", border: "1.5px solid " + (duplicate ? "#c0392b" : "#e8ebee"), borderRadius: 10, fontSize: 15, color: "#000", outline: "none", boxSizing: "border-box" }}
+      />
+      {duplicate && <div style={{ fontSize: 12, color: "#c0392b", marginTop: 4 }}>Deze oefening staat al in je training.</div>}
+      <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+        {opts.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            onClick={() => setUnit(o.id)}
+            style={{ flex: 1, height: 38, borderRadius: 999, fontSize: 12.5, fontWeight: 600, cursor: "pointer", border: "1.5px solid " + (unit === o.id ? "#000" : "#e8ebee"), background: unit === o.id ? "#000" : "#fff", color: unit === o.id ? "#fff" : "#7c8794" }}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <button type="button" onClick={onCancel} style={{ flex: "none", height: 42, padding: "0 16px", border: "1.5px solid #e8ebee", background: "#fff", color: "#8b8f94", borderRadius: 999, fontSize: 13, cursor: "pointer" }}>
+          Annuleren
+        </button>
+        <button
+          type="submit"
+          disabled={!trimmed || duplicate}
+          style={{ flex: 1, height: 42, border: 0, background: "linear-gradient(135deg,#2c9dfd,#1f5dc4)", color: "#fff", borderRadius: 999, fontSize: 14, fontWeight: 600, cursor: !trimmed || duplicate ? "default" : "pointer", opacity: !trimmed || duplicate ? 0.5 : 1 }}
+        >
+          Toevoegen
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ExerciseCard({ ex, isOpen, onToggleOpen, removed, onValueChange, onRepsChange, onToggleDone, onRemoveSet, onAddSet, onRestoreSets, onRemoveExercise }) {
   const unit = unitOf(ex);
   const visibleSets = ex.sets.filter((s) => !removed[`${ex.key}:${s.setNr}`]);
   const doneCount = visibleSets.filter((s) => s.afgevinkt).length;
@@ -281,7 +387,10 @@ function ExerciseCard({ ex, isOpen, onToggleOpen, removed, onValueChange, onReps
           {complete ? "✓" : `${doneCount}/${visibleSets.length}`}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 15, fontWeight: 600, color: "#000", lineHeight: 1.25 }}>{ex.naam}</div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: "#000", lineHeight: 1.25 }}>
+            {ex.naam}
+            {ex.custom && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 600, letterSpacing: ".08em", textTransform: "uppercase", color: "#1f5dc4", background: "rgba(44,157,253,.1)", borderRadius: 999, padding: "2px 7px", verticalAlign: "middle" }}>eigen</span>}
+          </div>
           <div style={{ fontSize: 12.5, color: "#8b8f94", marginTop: 2 }}>
             {isMin
               ? `${fmt(ex.target)} min`
@@ -398,6 +507,15 @@ function ExerciseCard({ ex, isOpen, onToggleOpen, removed, onValueChange, onReps
               }}
             >
               + Set toevoegen
+            </button>
+          )}
+
+          {ex.custom && (
+            <button
+              onClick={() => onRemoveExercise(ex)}
+              style={{ marginTop: 12, width: "100%", height: 40, border: "1.5px solid #e8ebee", background: "#fff", color: "#c0392b", borderRadius: 999, fontSize: 13, cursor: "pointer" }}
+            >
+              Oefening verwijderen
             </button>
           )}
 
