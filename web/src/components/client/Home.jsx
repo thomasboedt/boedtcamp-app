@@ -49,7 +49,7 @@ export default function Home({ client, days, dayId, setDayId, history, onStart, 
         <div className="bcs" style={{ display: "flex", gap: 8, padding: "16px 0 0", overflowX: "auto" }}>
           {days.map((d) => (
             <button key={d.id} onClick={() => setDayId(d.id)} style={{ ...segLight(d.id === dayId), flex: "none", whiteSpace: "nowrap", border: "1.5px solid " + (d.id === dayId ? "#000" : "#e8ebee") }}>
-              Training {d.volgorde}
+              {d.titel}
             </button>
           ))}
         </div>

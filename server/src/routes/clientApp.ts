@@ -163,7 +163,42 @@ router.get("/days/:dayId/exercises", async (req, res) => {
     })
   );
 
-  res.json({ day: { id: day.id, titel: day.titel, volgorde: day.volgorde }, exercises: withHistory });
+  // Exercises the client added themselves during this session aren't part of
+  // the program: they only exist as set logs, so rebuild them from those.
+  const programNames = new Set(exercises.map((e) => e.naam));
+  const customLogs = (openSession?.setLogs || []).filter((l) => !programNames.has(l.oefeningNaam));
+  const customNames = [...new Set(customLogs.sort((a, b) => a.loggedAt.getTime() - b.loggedAt.getTime()).map((l) => l.oefeningNaam))];
+  const custom = customNames.map((naam) => {
+    const logs = customLogs.filter((l) => l.oefeningNaam === naam).sort((a, b) => a.setNr - b.setNr);
+    const unit = logs[0]?.unit || "kg";
+    const isTime = unit === "sec";
+    return {
+      key: `custom:${naam}`,
+      programItemId: null,
+      naam,
+      block: "main" as const,
+      type: (isTime ? "time" : "reps") as "reps" | "time",
+      unit,
+      target: logs[0]?.reps ?? (isTime ? 30 : 10),
+      doelgewicht: 0,
+      restSec: 60,
+      videoUrl: null,
+      notitie: null,
+      pool: false,
+      custom: true,
+      plannedSets: 0,
+      sessionId: openSession?.id || null,
+      sets: logs.map((l) => ({
+        setNr: l.setNr,
+        reps: l.reps,
+        value: (unit === "kg" ? l.gewichtKg : l.seconden) ?? 0,
+        afgevinkt: l.afgevinkt,
+        prevLabel: "eigen oefening",
+      })),
+    };
+  });
+
+  res.json({ day: { id: day.id, titel: day.titel, volgorde: day.volgorde }, exercises: [...withHistory, ...custom] });
 });
 
 router.post("/sessions", async (req, res) => {

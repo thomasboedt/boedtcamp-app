@@ -40,6 +40,7 @@ export const api = {
   getDays: (clientId) => request(`/trainer/clients/${clientId}/days`),
   addDay: (clientId) => request(`/trainer/clients/${clientId}/days`, { method: "POST" }),
   updateDay: (dayId, data) => request(`/trainer/days/${dayId}`, { method: "PATCH", body: data }),
+  duplicateDay: (dayId) => request(`/trainer/days/${dayId}/duplicate`, { method: "POST" }),
   deleteDay: (dayId) => request(`/trainer/days/${dayId}`, { method: "DELETE" }),
   rerollPool: (dayId) => request(`/trainer/days/${dayId}/reroll-pool`, { method: "POST" }),
   addItem: (dayId, data) => request(`/trainer/days/${dayId}/items`, { method: "POST", body: data }),
